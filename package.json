@@ -1,0 +1,59 @@
+{
+  "name": "pi-agy-progress",
+  "version": "1.0.0",
+  "description": "Antigravity-style dynamic multi-step checklist, live status narration, and real-time tool/subagent activity tracking for Pi coding agent.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xtscat/pi-agy-progress.git"
+  },
+  "homepage": "https://github.com/Xtscat/pi-agy-progress#readme",
+  "bugs": {
+    "url": "https://github.com/Xtscat/pi-agy-progress/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi",
+    "pi-coding-agent",
+    "progress",
+    "steps",
+    "live-status"
+  ],
+  "files": [
+    "index.ts",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test tests/state.test.ts tests/activity.test.ts tests/renderer.test.ts tests/extension.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": ">=1.6.1",
+    "@earendil-works/pi-coding-agent": ">=1.6.1",
+    "@earendil-works/pi-tui": ">=1.6.1",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    },
+    "typebox": {
+      "optional": true
+    }
+  }
+}
