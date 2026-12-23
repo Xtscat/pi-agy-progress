@@ -17,6 +17,18 @@
 
 ## 安装方式
 
+### 从 npm 安装（推荐）
+
+```bash
+pi install npm:pi-agy-progress
+```
+
+或临时试用：
+
+```bash
+pi -e npm:pi-agy-progress
+```
+
 ### 从 GitHub 安装
 
 ```bash
