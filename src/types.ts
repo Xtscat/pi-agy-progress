@@ -32,21 +32,9 @@ export interface LiveStepsDetails {
   statusMessage?: string;
 }
 
-export interface LiveActivity {
-  toolCallId: string;
-  toolName: string;
-  label: string;
-  startedAt: number;
-  endedAt?: number;
-  isError?: boolean;
-  isSubagent?: boolean;
-}
-
 export interface LiveStepsSnapshot {
   steps: StepItem[];
   statusMessage?: string;
-  activities: LiveActivity[];
-  recentActivities: LiveActivity[];
   agentActive: boolean;
   pinned: boolean;
   forceVisible: boolean;

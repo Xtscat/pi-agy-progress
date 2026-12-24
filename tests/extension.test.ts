@@ -46,8 +46,6 @@ function createHarness() {
   let mountedWidgetFactory: any;
   let mountedWidgetComponent: any;
   let renderRequests = 0;
-  let widgetMountCount = 0;
-  let widgetUnmountCount = 0;
   const workingMessages: Array<string | undefined> = [];
   const notifications: Array<{ msg: string; level: string }> = [];
   const branchEntries: any[] = [];
@@ -71,13 +69,11 @@ function createHarness() {
       setWidget(key: string, value: any) {
         assert.equal(key, WIDGET_KEY);
         if (value === undefined) {
-          widgetUnmountCount += 1;
           mountedWidgetComponent?.dispose?.();
           mountedWidgetFactory = undefined;
           mountedWidgetComponent = undefined;
           return;
         }
-        widgetMountCount += 1;
         mountedWidgetFactory = value;
         mountedWidgetComponent = value({
           terminal: { rows: 36 },
@@ -127,6 +123,7 @@ function createHarness() {
   return {
     tools,
     commands,
+    eventHandlers,
     busEmitted,
     ctx,
     pi,
@@ -141,14 +138,17 @@ function createHarness() {
     },
     getWidgetLines: () => mountedWidgetComponent?.render(80) ?? [],
     getRenderRequests: () => renderRequests,
-    getMountCounts: () => ({ mounts: widgetMountCount, unmounts: widgetUnmountCount }),
     isWidgetMounted: () => mountedWidgetFactory !== undefined,
   };
 }
 
 describe("liveStepsExtension end-to-end", () => {
-  it("injects dedicated <live_steps> system prompt section via before_agent_start", async () => {
+  it("injects dedicated <live_steps> system prompt section and does not subscribe to raw tool execution events", async () => {
     const h = createHarness();
+    assert.equal(h.eventHandlers.has("tool_execution_start"), false);
+    assert.equal(h.eventHandlers.has("tool_execution_update"), false);
+    assert.equal(h.eventHandlers.has("tool_execution_end"), false);
+
     const eventWithTool = {
       systemPromptOptions: {
         selectedTools: ["read", "bash", UPDATE_STEPS_TOOL_NAME],
@@ -168,35 +168,20 @@ describe("liveStepsExtension end-to-end", () => {
     assert.equal(eventWithoutTool.systemPromptOptions.sections[SYSTEM_SECTION_KEY], undefined);
   });
 
-  it("keeps fallback activity panel steady without flickering between tool calls", async () => {
+  it("stays hidden during tool-only turns without update_steps", async () => {
     const h = createHarness();
     await h.emitEvent("session_start");
     h.setIdle(false);
     await h.emitEvent("agent_start");
+    assert.equal(h.isWidgetMounted(), false);
+    assert.equal(h.workingMessages.length, 0);
 
-    await h.emitEvent("tool_execution_start", {
-      toolCallId: "t1",
-      toolName: "read",
-      args: { path: "src/extension.ts" },
-    });
-    assert.equal(h.isWidgetMounted(), true);
-    assert.equal(h.getMountCounts().mounts, 1);
-
-    // Tool completes: panel MUST remain mounted instead of unmounting/flashing
-    await h.emitEvent("tool_execution_end", { toolCallId: "t1", toolName: "read", isError: false });
-    assert.equal(h.isWidgetMounted(), true);
-    assert.equal(h.getMountCounts().unmounts, 1); // only the initial session_start reset
-    assert.ok(h.getWidgetLines().some((l: string) => l.includes("✓ 读取 src/extension.ts")));
-    assert.ok(h.getWidgetLines().some((l: string) => l.includes("正在分析并推进下一步")));
-
-    // Settling without explicit steps or forceVisible unmounts cleanly and stops spinner
     h.setIdle(true);
     await h.emitEvent("agent_settled", { aborted: false });
     assert.equal(h.isWidgetMounted(), false);
-    assert.equal(h.intervals.every((t) => t.cleared), true);
   });
 
-  it("supports dynamic replanning, live subagent activity, and keeps finished steps visible until next task", async () => {
+  it("supports dynamic replanning, footer sync, branch recovery, and 6s auto-hide after completion", async () => {
     const h = createHarness();
     await h.emitEvent("session_start");
     h.pi.events.emit("open-tui:footer:state", { available: true, lifecycle: "lc-1" });
@@ -225,24 +210,6 @@ describe("liveStepsExtension end-to-end", () => {
 
     assert.equal(h.isWidgetMounted(), true);
     assert.equal(h.workingMessages.at(-1), "[1/2] 扫描插件配置");
-
-    // Subagent streaming update
-    await h.emitEvent("tool_execution_start", {
-      toolCallId: "sub1",
-      toolName: "subagent",
-      args: { agent: "worker" },
-    });
-    await h.emitEvent("tool_execution_update", {
-      toolCallId: "sub1",
-      toolName: "subagent",
-      partialResult: {
-        details: {
-          progress: [{ agent: "worker", status: "running", currentTool: "read", currentToolArgs: "settings.json", turnCount: 2 }],
-        },
-      },
-    });
-    assert.equal(h.workingMessages.at(-1), "[1/2] 扫描插件配置 · 子代理(worker): read(settings.json) · 第 2 轮");
-    await h.emitEvent("tool_execution_end", { toolCallId: "sub1", toolName: "subagent" });
 
     // Dynamic replanning mid-execution with 2 concurrent in_progress steps
     const r2 = await updateTool.execute(
@@ -278,7 +245,7 @@ describe("liveStepsExtension end-to-end", () => {
     const recovered = await getTool.execute("tc3", {}, undefined, undefined, h.ctx);
     assert.equal(JSON.parse(recovered.content[0].text).steps.length, 3);
 
-    // Finish all steps and settle -> checklist stays rendered during grace period, then auto-hides after 6s
+    // Finish all steps and settle -> checklist stays rendered during 6s grace period, then auto-hides
     await updateTool.execute(
       "tc4",
       {

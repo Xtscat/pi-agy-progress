@@ -1,5 +1,4 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ActivityTracker } from "./activity.ts";
 import { OpenTuiFooterBridge } from "./footer-bridge.ts";
 import {
   formatFooterSegment,
@@ -49,27 +48,27 @@ interface MountedWidget {
 }
 
 const UPDATE_STEPS_DESCRIPTION = [
-  "Maintain a live, dynamically editable checklist of steps and a real-time status hint for the user.",
+  "Shows the user a live checklist of the steps you are carrying out and an optional 1-line status hint.",
   "",
   "When to use:",
-  "- REQUIRED for any task involving 2+ distinct phases or multiple tool calls (e.g., inspect -> read/analyze -> edit -> verify/report).",
-  "- Skip only for pure Q&A (no tools) or a single trivial lookup.",
+  "- Call it once you commit to an ordered list of 3 to 12 distinct steps (aim for 3 to 8; group small tasks into one step).",
+  "- Skip it for trivial 1-2 step tasks, pure questions, or open-ended exploration where you cannot name the steps yet.",
   "",
   "How to use:",
-  "- Always submit the complete ordered steps array; each call replaces the previous list.",
-  "- Call `update_steps` on your VERY FIRST tool turn in parallel with your first action tool call so the user immediately sees the live checklist without wasting a turn.",
-  "- Re-plan freely during execution: add, split, reorder, skip, or revise steps whenever new findings change the plan. Never leave the initial list static.",
-  "- Mark active steps `in_progress` (multiple concurrent `in_progress` steps are allowed for parallel work); mark others `pending`, `done`, `skipped`, or `failed`.",
-  "- Pass `status_message` to show a concise 1-line description of what you are doing right now.",
-  "- Every time you start a phase, finish a step, or adjust the plan, include 1-2 concise sentences of visible text (in the user's language) in the SAME assistant message explaining what was completed and what comes next.",
-  "- Before your final reply, call `update_steps` once more with all steps in a terminal status (`done`, `skipped`, or `failed`). Send `steps: []` only to explicitly clear.",
+  "- Always send the full ordered list; each call replaces the previous list.",
+  "- Re-plan freely during execution: when you split, add, skip, or revise a step, insert it where it happens in order rather than keeping a static initial list.",
+  "- Mark the step(s) you are working on `in_progress` (multiple allowed when running in parallel); mark the rest `pending`, `done`, `skipped`, or `failed`.",
+  "- Call `update_steps` in parallel with the first tool call of a step so it adds no extra turn: once at the start (first step `in_progress`), then each time you move on (mark the finished step `done` and the next one `in_progress` in the same call).",
+  "- Each time you mark a step `done`/`failed` or adjust the plan, tell the user in 1-2 concise sentences (matching the user's language) what you did and what comes next, in your assistant message alongside that call.",
+  "- Keep titles short and imperative in plain words (no prefixes like 'Step 1:' or '0.1'). Use `status_message` optionally for a brief 1-line hint of the current phase.",
+  "- When the last step finishes, call `update_steps` once more with every step in a terminal status (`done`, `skipped`, or `failed`) before writing your final reply. Send `steps: []` only to explicitly clear.",
 ].join("\n");
 
 const UPDATE_STEPS_GUIDELINES = [
-  "For any task requiring 2+ phases or multiple tool calls, you MUST call update_steps on the first tool turn in parallel with the first tool call.",
-  "Update update_steps dynamically as each phase progresses or when the plan changes; freely add, split, reorder, or skip steps mid-execution.",
-  "Alongside each update_steps call or phase transition, write 1-2 concise sentences of visible text in the user's language stating what was completed and what comes next.",
-  "Before giving the final answer, call update_steps with every step in a terminal status (done, skipped, or failed).",
+  "For tasks with 3+ distinct steps, call update_steps at the start (in parallel with your first tool call) and each time you advance or revise the plan.",
+  "Always send the complete ordered list; freely re-plan, split, add, skip, or mark steps failed mid-execution as discoveries emerge.",
+  "Each time you mark a step done or change the plan, include 1-2 concise sentences in the same assistant response explaining what you did and what comes next.",
+  "Skip update_steps for trivial 1-2 step lookups or pure Q&A; mark every step terminal (done/skipped/failed) before your final reply.",
 ];
 
 /**
@@ -78,14 +77,14 @@ const UPDATE_STEPS_GUIDELINES = [
  */
 export const LIVE_STEPS_SYSTEM_SECTION = [
   "<live_steps>",
-  "You have the `update_steps` tool to give the user live visibility into your progress during execution.",
+  "You have the `update_steps` tool to show the user a live checklist of your steps as you work.",
   "",
-  "Mandatory rules for multi-step or multi-tool tasks:",
-  "1. Start immediately: whenever a request needs 2+ phases or multiple tool calls (e.g., explore, read code, modify files, run tests, report), call `update_steps` in your FIRST tool turn in parallel with your first tool call. Do not execute silent chains of tool calls without creating a step list.",
-  "2. Narrate progress in the conversation: whenever you start work, mark a step `done`/`failed`, or change the plan, include 1-2 concise sentences of visible text (matching the user's language) in the SAME assistant message alongside your tool calls explaining what was just done and what comes next.",
-  "3. Re-plan dynamically: each `update_steps` call replaces the full list. Freely add, split, reorder, skip, or revise steps mid-run whenever discoveries change the plan, and set `status_message` to the immediate action underway. Multiple steps may be `in_progress` at once for parallel work.",
-  "4. Finish cleanly: before your final response, call `update_steps` once more with every step marked `done`, `skipped`, or `failed`.",
-  "5. When to skip: skip `update_steps` only for pure Q&A (no tool calls) or a single trivial lookup.",
+  "Rules:",
+  "1. When to use: call `update_steps` for tasks with 3 to 12 distinct steps (aim for 3 to 8; group minor actions). Skip it for 1-2 step trivial tasks, pure questions, or open-ended exploration where steps cannot be named yet.",
+  "2. Start in parallel: call `update_steps` in parallel with the first tool call of a step so it adds no extra turn, then update it each time a step finishes and the next begins.",
+  "3. Re-plan freely: always send the full ordered list. Whenever discoveries change the plan, freely add, split, reorder, skip, or mark steps `failed` right where they happen instead of sticking to an outdated initial list. Multiple steps may be `in_progress` at once for parallel work.",
+  "4. Narrate progress: each time you mark a step `done`/`failed` or change the plan, write 1-2 concise sentences of visible text (matching the user's language) in the SAME assistant message explaining what you did and what comes next.",
+  "5. Clean titles & finish: use short imperative titles in plain words (no 'Step 1:' or '0.1' prefixes). When the last step finishes, call `update_steps` once more with all steps in a terminal status (`done`, `skipped`, or `failed`) before your final reply.",
   "</live_steps>",
 ].join("\n");
 
@@ -100,7 +99,6 @@ export default function liveStepsExtension(
   const spinnerIntervalMs = dependencies.spinnerIntervalMs ?? SPINNER_INTERVAL_MS;
   const autoHideMs = dependencies.completionAutoHideMs ?? COMPLETION_AUTO_HIDE_MS;
 
-  const activities = new ActivityTracker();
   const footerBridge = new OpenTuiFooterBridge(pi.events);
 
   let activeSession: ExtensionContext["sessionManager"] | undefined;
@@ -155,8 +153,6 @@ export default function liveStepsExtension(
   const makeSnapshot = (): LiveStepsSnapshot => ({
     steps: cloneSteps(steps),
     ...(statusMessage !== undefined ? { statusMessage } : {}),
-    activities: activities.snapshot(),
-    recentActivities: activities.recentSnapshot(),
     agentActive,
     pinned,
     forceVisible,
@@ -216,12 +212,7 @@ export default function liveStepsExtension(
     if (hidden) return false;
     if (snapshot.forceVisible) return true;
     if (snapshot.steps.length > 0) return true;
-    if (
-      snapshot.agentActive &&
-      (snapshot.activities.length > 0 || snapshot.recentActivities.length > 0 || !!snapshot.statusMessage)
-    ) {
-      return true;
-    }
+    if (snapshot.agentActive && !!snapshot.statusMessage) return true;
     return false;
   };
 
@@ -315,7 +306,6 @@ export default function liveStepsExtension(
     clearAutoHide();
     stopSpinner();
     generation += 1;
-    activities.clearAll();
     footerBridge.stop();
     unmountWidget(ctx ?? lastCtx);
     if ((ctx ?? lastCtx)?.hasUI && lastWorkingMessage !== undefined) {
@@ -338,7 +328,7 @@ export default function liveStepsExtension(
     label: "Live Steps",
     description: UPDATE_STEPS_DESCRIPTION,
     promptSnippet:
-      "Show and dynamically revise a live task checklist and current action status during multi-step work",
+      "Show and dynamically revise a live task checklist and current phase status during multi-step work",
     promptGuidelines: UPDATE_STEPS_GUIDELINES,
     parameters: UPDATE_STEPS_SCHEMA as never,
     prepareArguments: prepareUpdateStepsArgs,
@@ -427,7 +417,7 @@ export default function liveStepsExtension(
         { value: "hide", label: "hide", description: "Hide the panel without deleting saved steps" },
         { value: "pin", label: "pin", description: "Pin the panel across new turns" },
         { value: "unpin", label: "unpin", description: "Unpin the panel" },
-        { value: "clear", label: "clear", description: "Clear current UI steps and activity" },
+        { value: "clear", label: "clear", description: "Clear current UI steps state" },
       ].filter((item) => item.value.startsWith(prefix.trimStart()));
       return options.length > 0 ? options : null;
     },
@@ -486,7 +476,6 @@ export default function liveStepsExtension(
           clearAutoHide();
           steps = [];
           statusMessage = undefined;
-          activities.clearAll();
           hidden = false;
           forceVisible = false;
           syncUi(ctx);
@@ -533,7 +522,6 @@ export default function liveStepsExtension(
     if (!ownsSession(ctx)) return;
     clearAutoHide();
     stopSpinner();
-    activities.clearAll();
     const restored = reconstructStepsFromBranch(ctx.sessionManager.getBranch() as MinimalSessionEntry[]);
     steps = restored.steps;
     statusMessage = restored.statusMessage;
@@ -547,7 +535,6 @@ export default function liveStepsExtension(
     clearAutoHide();
     lastCtx = ctx;
     agentActive = true;
-    activities.clearAll();
     // Clear finished steps from a previous completed turn unless pinned.
     if (!pinned && isAllTerminal(steps)) {
       steps = [];
@@ -557,43 +544,10 @@ export default function liveStepsExtension(
     syncUi(ctx);
   });
 
-  pi.on("tool_execution_start", (event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    lastCtx = ctx;
-    agentActive = true;
-    if (activities.start(event.toolCallId, event.toolName, event.args)) {
-      syncUi(ctx);
-    }
-  });
-
-  pi.on("tool_execution_update", (event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    lastCtx = ctx;
-    if (activities.update(event.toolCallId, event.toolName, event.partialResult)) {
-      syncUi(ctx);
-    }
-  });
-
-  pi.on("tool_execution_end", (event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    lastCtx = ctx;
-    if (activities.end(event.toolCallId, Boolean(event.isError))) {
-      syncUi(ctx);
-    }
-  });
-
-  pi.on("agent_end", (_event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    lastCtx = ctx;
-    activities.clearActive();
-    syncUi(ctx);
-  });
-
   pi.on("agent_settled", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     lastCtx = ctx;
     agentActive = false;
-    activities.clearActive();
     stopSpinner();
     syncUi(ctx);
     scheduleAutoHide(ctx);

@@ -10,7 +10,6 @@ export {
   WIDGET_KEY,
 } from "./src/types.ts";
 export type {
-  LiveActivity,
   LiveStepsDetails,
   LiveStepsSnapshot,
   StepItem,

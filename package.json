@@ -1,7 +1,7 @@
 {
   "name": "pi-agy-progress",
-  "version": "1.0.0",
-  "description": "Antigravity-style dynamic multi-step checklist, live status narration, and real-time tool/subagent activity tracking for Pi coding agent.",
+  "version": "1.0.1",
+  "description": "Antigravity-style dynamic multi-step checklist and live progress narration for Pi coding agent.",
   "type": "module",
   "license": "MIT",
   "private": false,
@@ -34,7 +34,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test tests/state.test.ts tests/activity.test.ts tests/renderer.test.ts tests/extension.test.ts"
+    "test": "node --test tests/state.test.ts tests/renderer.test.ts tests/extension.test.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.6.1",

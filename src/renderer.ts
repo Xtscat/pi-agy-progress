@@ -166,13 +166,7 @@ export function renderStepLine(
 function buildHeaderSummary(snapshot: LiveStepsSnapshot): string {
   const counts = summarizeStepCounts(snapshot.steps);
   if (counts.total === 0) {
-    if (snapshot.agentActive) {
-      return `Steps · ${spinnerGlyph(snapshot.spinnerFrame)} Running`;
-    }
-    if (snapshot.recentActivities.length > 0) {
-      return `Steps · Recent (${snapshot.recentActivities.length})`;
-    }
-    return "Steps · Ready";
+    return snapshot.pinned ? "Steps · Ready · pinned" : "Steps · Ready";
   }
 
   const bar = renderProgressBar(counts.done, counts.total);
@@ -198,15 +192,6 @@ function buildDividerLine(label: string, theme: ThemeLike, width: number): strin
 }
 
 function buildLiveHint(snapshot: LiveStepsSnapshot): string | undefined {
-  const running = snapshot.activities;
-  if (running.length > 0) {
-    const latest = running[running.length - 1]!;
-    const more = running.length > 1 ? ` (+${running.length - 1})` : "";
-    if (snapshot.statusMessage) {
-      return `${snapshot.statusMessage} · ${latest.label}${more}`;
-    }
-    return `${latest.label}${more}`;
-  }
   if (snapshot.agentActive && snapshot.statusMessage) {
     return snapshot.statusMessage;
   }
@@ -236,10 +221,9 @@ export function renderWidgetLines(
 ): string[] {
   const renderWidth = Math.max(10, Math.floor(width));
   const hasSteps = snapshot.steps.length > 0;
-  const hasActivities = snapshot.activities.length > 0 || snapshot.recentActivities.length > 0;
   const liveHint = buildLiveHint(snapshot);
 
-  if (!hasSteps && !hasActivities && !liveHint && !snapshot.forceVisible) {
+  if (!hasSteps && !liveHint && !snapshot.forceVisible) {
     return [];
   }
 
@@ -248,36 +232,14 @@ export function renderWidgetLines(
   const activeSpinner = snapshot.agentActive ? spinnerGlyph(snapshot.spinnerFrame) : undefined;
 
   if (!hasSteps) {
-    if (liveHint && lines.length < maxRows && snapshot.activities.length === 0) {
+    if (liveHint && lines.length < maxRows) {
       lines.push(
         truncateToWidth(
-          `  ${theme.fg("accent", activeSpinner ?? "▶")} ${theme.fg("accent", sanitizeSingleLine(liveHint))}`,
+          `  ${theme.fg("accent", `${activeSpinner ?? "▶"} `)}${theme.fg("accent", sanitizeSingleLine(liveHint))}`,
           renderWidth,
           "…",
         ),
       );
-    }
-
-    if (hasActivities) {
-      const runningRows = snapshot.activities.map((item) =>
-        truncateToWidth(
-          `  ${theme.fg("accent", `${activeSpinner ?? "▶"} `)}${theme.fg("accent", theme.bold(sanitizeSingleLine(item.label)))}`,
-          renderWidth,
-          "…",
-        ),
-      );
-      const thinkingRow =
-        snapshot.agentActive && runningRows.length === 0
-          ? [truncateToWidth(`  ${theme.fg("accent", `${activeSpinner ?? "⋯"} `)}${theme.fg("muted", "正在分析并推进下一步…")}`, renderWidth, "…")]
-          : [];
-      const reserved = runningRows.length + thinkingRow.length;
-      const recentBudget = Math.max(0, maxRows - lines.length - reserved);
-      const recentToShow = recentBudget > 0 ? snapshot.recentActivities.slice(-recentBudget) : [];
-      for (const item of recentToShow) {
-        const icon = item.isError ? theme.fg("error", "✗ ") : theme.fg("success", "✓ ");
-        lines.push(truncateToWidth(`  ${icon}${theme.fg("muted", sanitizeSingleLine(item.label))}`, renderWidth, "…"));
-      }
-      lines.push(...runningRows, ...thinkingRow);
     } else if (snapshot.forceVisible && lines.length < maxRows) {
       lines.push(
         truncateToWidth(
@@ -287,12 +249,11 @@ export function renderWidgetLines(
         ),
       );
     }
-
     return lines.slice(0, maxRows);
   }
 
   if (liveHint && lines.length < maxRows) {
-    const marker = snapshot.agentActive ? `${activeSpinner ?? "▶"} ` : "↳ ";
+    const marker = `${activeSpinner ?? "▶"} `;
     const line = `  ${theme.fg("accent", marker)}${theme.fg("accent", sanitizeSingleLine(liveHint))}`;
     lines.push(truncateToWidth(line, renderWidth, "…"));
   }
@@ -335,7 +296,6 @@ export function formatWorkingMessage(snapshot: LiveStepsSnapshot): string | unde
 
   const counts = summarizeStepCounts(snapshot.steps);
   const activeSteps = snapshot.steps.filter((s) => s.status === "in_progress");
-  const latestActivity = snapshot.activities.at(-1);
 
   let prefix = "";
   if (counts.total > 0) {
@@ -343,20 +303,15 @@ export function formatWorkingMessage(snapshot: LiveStepsSnapshot): string | unde
     prefix = `[${Math.min(progressIndex, counts.total)}/${counts.total}]`;
   }
 
-  const parts: string[] = [];
+  let detail = "";
   if (snapshot.statusMessage) {
-    parts.push(snapshot.statusMessage);
+    detail = snapshot.statusMessage;
   } else if (activeSteps.length === 1) {
-    parts.push(activeSteps[0]!.title);
+    detail = activeSteps[0]!.title;
   } else if (activeSteps.length > 1) {
-    parts.push(`${activeSteps[0]!.title} (+${activeSteps.length - 1})`);
+    detail = `${activeSteps[0]!.title} (+${activeSteps.length - 1})`;
   }
 
-  if (latestActivity) {
-    parts.push(latestActivity.label);
-  }
-
-  const detail = parts.join(" · ");
   if (!prefix && !detail) return undefined;
   return sanitizeSingleLine(prefix && detail ? `${prefix} ${detail}` : prefix || detail);
 }

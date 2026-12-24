@@ -27,7 +27,7 @@ describe("renderer", () => {
     assert.ok(clipped.endsWith("…"));
   });
 
-  it("renders widget lines with progress bar, live activity hint, and prioritizes active steps on short terminals", () => {
+  it("renders widget lines with progress bar, statusMessage, and prioritizes active steps on short terminals", () => {
     const snapshot: LiveStepsSnapshot = {
       steps: [
         { title: "步骤一", status: "done" },
@@ -38,8 +38,6 @@ describe("renderer", () => {
         { title: "步骤六", status: "pending" },
       ],
       statusMessage: "更新状态管理",
-      activities: [{ toolCallId: "1", toolName: "edit", label: "编辑 src/state.ts", startedAt: 1 }],
-      recentActivities: [],
       agentActive: true,
       pinned: false,
       forceVisible: false,
@@ -49,28 +47,22 @@ describe("renderer", () => {
     const lines = renderWidgetLines(snapshot, plainTheme, 80, 15);
     assert.ok(lines.length <= 6);
     assert.ok(lines[0]?.includes("Steps [███░░░] 3/6 · 1 active"));
-    assert.ok(lines[1]?.includes("更新状态管理 · 编辑 src/state.ts"));
+    assert.ok(lines[1]?.includes("更新状态管理"));
     assert.ok(lines.some((line) => line.includes("4. 步骤四 — 修改核心逻辑")));
   });
 
-  it("renders steady fallback activity timeline and ready panel when no steps exist", () => {
-    const fallbackRunning: LiveStepsSnapshot = {
+  it("returns empty lines when no steps exist unless forceVisible or statusMessage is set", () => {
+    const emptyActive: LiveStepsSnapshot = {
       steps: [],
-      activities: [],
-      recentActivities: [{ toolCallId: "1", toolName: "read", label: "读取 src/index.ts", startedAt: 1, endedAt: 2 }],
       agentActive: true,
       pinned: false,
       forceVisible: false,
       spinnerFrame: 1,
     };
-    const runningLines = renderWidgetLines(fallbackRunning, plainTheme, 80, 30);
-    assert.ok(runningLines.some((l) => l.includes("✓ 读取 src/index.ts")));
-    assert.ok(runningLines.some((l) => l.includes("正在分析并推进下一步")));
+    assert.deepEqual(renderWidgetLines(emptyActive, plainTheme, 80, 30), []);
 
     const readyPanel: LiveStepsSnapshot = {
       steps: [],
-      activities: [],
-      recentActivities: [],
       agentActive: false,
       pinned: false,
       forceVisible: true,
@@ -82,35 +74,7 @@ describe("renderer", () => {
     assert.ok(readyLines[1]?.includes("暂无步骤"));
   });
 
-  it("does not let recent activities displace running activities when recentBudget is 0 on short terminals", () => {
-    // terminalRows = 18 => maxRows = 6 (1 header + 5 running slots => recentBudget = 0)
-    const snapshot: LiveStepsSnapshot = {
-      steps: [],
-      activities: [
-        { toolCallId: "r1", toolName: "read", label: "读取 a.ts", startedAt: 1 },
-        { toolCallId: "r2", toolName: "read", label: "读取 b.ts", startedAt: 2 },
-        { toolCallId: "r3", toolName: "read", label: "读取 c.ts", startedAt: 3 },
-        { toolCallId: "r4", toolName: "read", label: "读取 d.ts", startedAt: 4 },
-        { toolCallId: "r5", toolName: "read", label: "读取 e.ts", startedAt: 5 },
-      ],
-      recentActivities: [
-        { toolCallId: "old1", toolName: "bash", label: "执行命令: ls", startedAt: 0, endedAt: 1 },
-      ],
-      agentActive: true,
-      pinned: false,
-      forceVisible: false,
-      spinnerFrame: 0,
-    };
-
-    const lines = renderWidgetLines(snapshot, plainTheme, 80, 18);
-    assert.equal(lines.length, 6);
-    assert.equal(lines.some((l) => l.includes("执行命令: ls")), false);
-    for (const name of ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]) {
-      assert.ok(lines.some((l) => l.includes(name)), `expected ${name} to be visible`);
-    }
-  });
-
-  it("formats working messages and footer segments appropriately", () => {
+  it("formats working messages and footer segments from steps only", () => {
     const snapshot: LiveStepsSnapshot = {
       steps: [
         { title: "分析需求", status: "done" },
@@ -118,19 +82,20 @@ describe("renderer", () => {
         { title: "验证测试", status: "pending" },
       ],
       statusMessage: "实现扩展入口",
-      activities: [{ toolCallId: "1", toolName: "write", label: "写入 src/extension.ts", startedAt: 1 }],
-      recentActivities: [],
       agentActive: true,
       pinned: false,
       forceVisible: false,
       spinnerFrame: 0,
     };
 
-    assert.equal(formatWorkingMessage(snapshot), "[2/3] 实现扩展入口 · 写入 src/extension.ts");
+    assert.equal(formatWorkingMessage(snapshot), "[2/3] 实现扩展入口");
     assert.deepEqual(formatFooterSegment(snapshot), {
       text: "▶ 1/3 编写代码",
       compactText: "▶ 1/3",
     });
+
+    const withoutStatusMsg = { ...snapshot, statusMessage: undefined };
+    assert.equal(formatWorkingMessage(withoutStatusMsg), "[2/3] 编写代码");
 
     const idle = { ...snapshot, agentActive: false };
     assert.equal(formatWorkingMessage(idle), undefined);
